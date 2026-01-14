@@ -1,4 +1,8 @@
-import { split as shamirSplit, combine as shamirCombine } from 'shamir-secret-sharing'
+import {
+  split as shamirSplit,
+  combine as shamirCombine,
+} from 'shamir-secret-sharing'
+import bip39 from 'bip39'
 
 /**
  * Convert a Uint8Array to a hexadecimal string
@@ -47,9 +51,19 @@ function validateMnemonic(mnemonic) {
 
   if (!validWordCounts.includes(words.length)) {
     throw new Error(
-      `Invalid mnemonic word count: ${words.length}. Expected one of: ${validWordCounts.join(', ')}`
+      `Invalid mnemonic word count: ${
+        words.length
+      }. Expected one of: ${validWordCounts.join(', ')}`,
     )
   }
+
+  const normalizedMnemonic = words.join(' ')
+
+  if (!bip39.validateMnemonic(normalizedMnemonic)) {
+    throw new Error('Mnemonic includes invalid words in the bip39 dictionary')
+  }
+
+  return normalizedMnemonic
 }
 
 /**
@@ -61,7 +75,9 @@ function validateMnemonic(mnemonic) {
  */
 function validateSplitOptions(options) {
   if (!options || typeof options !== 'object') {
-    throw new Error('Options must be an object with shares and threshold properties')
+    throw new Error(
+      'Options must be an object with shares and threshold properties',
+    )
   }
 
   const { shares, threshold } = options
@@ -131,17 +147,15 @@ function validateShares(shares) {
  * // Returns array of 5 hex-encoded share strings
  */
 export async function split(mnemonic, options) {
-  validateMnemonic(mnemonic)
-  validateSplitOptions(options)
+  // Normalize the mnemonic (trim and normalize whitespace)
+  const normalizedMnemonic = validateMnemonic(mnemonic)
 
+  validateSplitOptions(options)
   const { shares, threshold } = options
 
-  // Normalize the mnemonic (trim and normalize whitespace)
-  const normalizedMnemonic = mnemonic.trim().split(/\s+/).join(' ')
-
   // Convert mnemonic to bytes
-  const encoder = new TextEncoder()
-  const secretBytes = encoder.encode(normalizedMnemonic)
+  const secretHex = bip39.mnemonicToEntropy(normalizedMnemonic)
+  const secretBytes = hexToBytes(secretHex)
 
   // Split the secret using Shamir Secret Sharing
   const shareArrays = await shamirSplit(secretBytes, shares, threshold)
@@ -173,8 +187,8 @@ export async function combine(shares) {
   const secretBytes = await shamirCombine(shareArrays)
 
   // Convert bytes back to string
-  const decoder = new TextDecoder()
-  const mnemonic = decoder.decode(secretBytes)
+  const secretHex = bytesToHex(secretBytes)
+  const mnemonic = bip39.entropyToMnemonic(secretHex)
 
   // Validate the reconstructed mnemonic
   validateMnemonic(mnemonic)
@@ -184,5 +198,5 @@ export async function combine(shares) {
 
 export default {
   split,
-  combine
+  combine,
 }
